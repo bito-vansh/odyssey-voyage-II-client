@@ -1,13 +1,22 @@
 import PropTypes from 'prop-types';
-import React from 'react';
+import React, {useRef, useState} from 'react';
 import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
   Box,
+  Button,
   Heading,
   Link,
   StackDivider,
   Tag,
+  Text,
   VStack,
-  Wrap
+  Wrap,
+  useToast
 } from '@chakra-ui/react';
 import {
   Content,
@@ -16,9 +25,10 @@ import {
   ListingReviews,
   OuterContainer
 } from './Card';
+import {GUEST_TRIPS} from '../pages/trips';
 import {PAST_GUEST_TRIPS} from '../pages/past-trips';
 import {Link as RouterLink, useLocation} from 'react-router-dom';
-import {gql} from '@apollo/client';
+import {gql, useMutation} from '@apollo/client';
 
 export const SUBMIT_REVIEW = gql`
   mutation SubmitReview(
@@ -46,8 +56,59 @@ export const SUBMIT_REVIEW = gql`
     }
   }
 `;
+
+export const CANCEL_BOOKING = gql`
+  mutation CancelBooking($bookingId: ID!) {
+    cancelBooking(bookingId: $bookingId) {
+      success
+      message
+    }
+  }
+`;
+
 function Trip({trip, isPast}) {
   const hasReviews = trip.locationReview !== null && trip.hostReview !== null;
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const cancelRef = useRef();
+  const toast = useToast();
+
+  const [cancelBooking, {loading: cancelLoading}] = useMutation(
+    CANCEL_BOOKING,
+    {
+      variables: {bookingId: trip.id},
+      refetchQueries: [{query: GUEST_TRIPS}],
+      onCompleted: data => {
+        setIsDialogOpen(false);
+        if (data.cancelBooking.success) {
+          toast({
+            title: 'Booking cancelled',
+            description: data.cancelBooking.message,
+            status: 'success',
+            duration: 5000,
+            isClosable: true
+          });
+        } else {
+          toast({
+            title: 'Cancellation failed',
+            description: data.cancelBooking.message,
+            status: 'error',
+            duration: 5000,
+            isClosable: true
+          });
+        }
+      },
+      onError: () => {
+        setIsDialogOpen(false);
+        toast({
+          title: 'Something went wrong',
+          description: 'Please try again later.',
+          status: 'error',
+          duration: 5000,
+          isClosable: true
+        });
+      }
+    }
+  );
 
   if (isPast) {
     return (
@@ -115,10 +176,62 @@ function Trip({trip, isPast}) {
                 >
                   You&apos;re staying here right now!
                 </Tag>
-              ) : null}
+              ) : (
+                <Button
+                  size="sm"
+                  colorScheme="red"
+                  variant="outline"
+                  mt="2"
+                  onClick={() => setIsDialogOpen(true)}
+                  isLoading={cancelLoading}
+                >
+                  Cancel booking
+                </Button>
+              )}
             </Content>
           </Wrap>
         </InnerContainer>
+
+        <AlertDialog
+          isOpen={isDialogOpen}
+          leastDestructiveRef={cancelRef}
+          onClose={() => {
+            if (!cancelLoading) setIsDialogOpen(false);
+          }}
+        >
+          <AlertDialogOverlay>
+            <AlertDialogContent>
+              <AlertDialogHeader fontSize="lg" fontWeight="bold">
+                Cancel Booking
+              </AlertDialogHeader>
+
+              <AlertDialogBody>
+                Are you sure you want to cancel your stay at{' '}
+                <Text as="span" fontWeight="semibold">
+                  {trip.listing.title}
+                </Text>
+                ?{' '}
+                {trip.totalPrice !== null && trip.totalPrice !== undefined
+                  ? `You will receive a full refund of \u00A4${trip.totalPrice}.`
+                  : 'Your booking will be cancelled.'}
+              </AlertDialogBody>
+
+              <AlertDialogFooter>
+                <Button ref={cancelRef} onClick={() => setIsDialogOpen(false)}>
+                  Keep booking
+                </Button>
+                <Button
+                  colorScheme="red"
+                  onClick={cancelBooking}
+                  ml={3}
+                  isLoading={cancelLoading}
+                >
+                  Yes, cancel
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialogOverlay>
+        </AlertDialog>
       </OuterContainer>
     );
   }

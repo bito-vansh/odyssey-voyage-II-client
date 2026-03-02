@@ -7,8 +7,10 @@ import {gql, useQuery} from '@apollo/client';
 export const GUEST_TRIPS = gql`
   query GetGuestTrips {
     upcomingGuestBookings {
+      id
       checkInDate
       checkOutDate
+      totalPrice
       status
       listing {
         title
